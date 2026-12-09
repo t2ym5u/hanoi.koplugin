@@ -6,6 +6,21 @@ Reconstructed from this repository's git history: each release lists the
 feature and fix commits it carried. Version bumps, screenshot additions
 and CI syncs are left out.
 
+## [1.4.0] - 2026-12-09
+
+### Added
+- Hint: shows the next move of the shortest solution from the position on
+  the board (the disk to take outlined in bold, where it goes dashed),
+  without playing it. A tower built after a hint earns no star.
+- Records (menu → Records): towers built without a hint, by number of
+  disks, the streak of days with one, and the best streak.
+
+### Changed
+- Picks up game-common 1.24.0: the shared Display setting (larger text,
+  thicker grid lines, landscape controls on the left), Records and Daily
+  Challenge solves, board zoom where cells are small.
+
+
 ## [1.3.8] - 2026-12-09
 
 ### Changed

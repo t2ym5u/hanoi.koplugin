@@ -26,6 +26,32 @@ local HanoiBoardWidget = InputContainer:extend{
     on_peg_tap = nil,
 }
 
+local PEG_LABELS = { "A", "B", "C" }
+HanoiBoardWidget.PEG_LABELS = PEG_LABELS
+
+-- A rectangle's outline, `t` pixels thick.
+local function outline(bb, x, y, w, h, t, color)
+    bb:paintRect(x, y, w, t, color)
+    bb:paintRect(x, y + h - t, w, t, color)
+    bb:paintRect(x, y, t, h, color)
+    bb:paintRect(x + w - t, y, t, h, color)
+end
+
+-- The same, dashed: where the hinted disk goes.
+local function dashedOutline(bb, x, y, w, h, t, color)
+    local dash = math.max(4, 3 * t)
+    for dx = 0, w - 1, 2 * dash do
+        local len = math.min(dash, w - dx)
+        bb:paintRect(x + dx, y, len, t, color)
+        bb:paintRect(x + dx, y + h - t, len, t, color)
+    end
+    for dy = 0, h - 1, 2 * dash do
+        local len = math.min(dash, h - dy)
+        bb:paintRect(x, y + dy, t, len, color)
+        bb:paintRect(x + w - t, y + dy, t, len, color)
+    end
+end
+
 function HanoiBoardWidget:init()
     local w = self.max_width
     local h = self.max_height
@@ -103,7 +129,10 @@ function HanoiBoardWidget:paintTo(bb, x, y)
     bb:paintRect(x, plat_y, w, platform_h, C_PLATFORM)
 
     -- Draw label area and pegs
-    local peg_labels = { "A", "B", "C" }
+    local peg_labels = PEG_LABELS
+    local hint = board.hint
+    local hint_t = math.max(3, math.floor(w / 150))
+    local disk_h = math.max(4, math.floor(peg_h / (nd + 2)))
     for p = 1, 3 do
         local zone_x   = x + (p - 1) * zone_w
         local peg_cx   = zone_x + math.floor(zone_w / 2)
@@ -124,7 +153,6 @@ function HanoiBoardWidget:paintTo(bb, x, y)
             local disk_num = peg_data[di]
             -- Width proportional to disk_num / (nd+1)
             local disk_w   = math.floor(cell_w * disk_num / (nd + 1))
-            local disk_h   = math.max(4, math.floor(peg_h / (nd + 2)))
             local disk_x   = peg_cx - math.floor(disk_w / 2)
             -- di=1 is bottom disk, drawn at lowest position
             local disk_y   = plat_y - di * disk_h
@@ -139,6 +167,22 @@ function HanoiBoardWidget:paintTo(bb, x, y)
             bb:paintRect(disk_x, disk_y + disk_h - 1, disk_w, 1, C_DISK_BDR)
             bb:paintRect(disk_x, disk_y, 1, disk_h, C_DISK_BDR)
             bb:paintRect(disk_x + disk_w - 1, disk_y, 1, disk_h, C_DISK_BDR)
+            -- Hint: the disk to take, outlined in bold.
+            if hint and hint.from == p and di == #peg_data then
+                outline(bb, disk_x, disk_y, disk_w, disk_h, hint_t, C_DISK_BDR)
+            end
+        end
+
+        -- Hint: where that disk goes, a dashed outline of its size.
+        if hint and hint.to == p then
+            local from_peg = board.pegs[hint.from]
+            local disk_num = from_peg[#from_peg]
+            if disk_num then
+                local disk_w = math.floor(cell_w * disk_num / (nd + 1))
+                local disk_x = peg_cx - math.floor(disk_w / 2)
+                local disk_y = plat_y - (#peg_data + 1) * disk_h
+                dashedOutline(bb, disk_x, disk_y, disk_w, disk_h, hint_t, C_DISK_BDR)
+            end
         end
 
         -- Peg label below platform

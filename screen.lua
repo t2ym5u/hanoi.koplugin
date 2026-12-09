@@ -40,6 +40,8 @@ Rules:
 • A larger disk may never be placed on top of a smaller disk.
 
 The minimum number of moves to solve n disks is 2ⁿ − 1. Solve it in exactly that many and that size gets a star (★) in the Size menu.
+
+Hint shows the next move of the shortest solution from where you are: the disk to take is outlined in bold, the place it goes is dashed. A tower built after a hint earns no star and does not count in the records.
 ]])
 
 local GAME_RULES_FR = [[
@@ -55,6 +57,8 @@ Règles :
 • Un disque plus grand ne peut jamais être posé sur un disque plus petit.
 
 Le nombre minimum de déplacements pour résoudre n disques est 2ⁿ − 1. Réussissez en exactement autant de déplacements et cette taille reçoit une étoile (★) dans le menu Taille.
+
+Astuce montre le prochain déplacement de la solution la plus courte depuis la position actuelle : le disque à prendre est entouré en gras, sa destination en pointillés. Une tour construite après une astuce ne reçoit pas d'étoile et ne compte pas dans les records.
 ]]
 
 local HanoiScreen = ScreenBase:extend{}
@@ -67,7 +71,7 @@ function HanoiScreen:init()
         -- new board already ready
     end
     -- A perfect win saved before 1.3.0 recorded nothing: credit it now.
-    if self.board:isPerfect() then
+    if self.board:isPerfect() and self.board:getHintsUsed() == 0 then
         self.plugin:saveSetting("perfect_" .. self.board.num_disks, true)
     end
     ScreenBase.init(self)
@@ -92,15 +96,17 @@ function HanoiScreen:buildLayout()
         }
     end)
 
-    -- Tapping the pegs is the only move: no action bar while
-    -- playing. Once the round is over, a "New game" bar appears under the status.
+    -- Tapping the pegs is the move; the bar holds Hint while playing and
+    -- "New game" once the round is over.
     self.status_text:setMaxWidth(self:getControlsWidth())
-    local bar = self:buildActionBar({})
-    local controls = VerticalGroup:new{ align = "center", self.status_text }
-    if bar.round_over then
-        table.insert(controls, VerticalSpan:new{ width = Size.span.vertical_large })
-        table.insert(controls, bar)
-    end
+    local controls = VerticalGroup:new{
+        align = "center",
+        self.status_text,
+        VerticalSpan:new{ width = Size.span.vertical_large },
+        self:buildActionBar({
+            { text = _("Hint"), callback = function() self:onHint() end },
+        }),
+    }
 
     -- Fill the width, but cap the
     -- height at 11/10 of it so a tall portrait budget doesn't stretch the rods.
@@ -145,8 +151,9 @@ function HanoiScreen:onPegTap(p)
     local result = self.board:selectPeg(p)
     self.board_widget:refresh()
     if result == "won" then
-        -- A perfect solve is kept per disk count (never taken back).
-        if self.board:isPerfect() then
+        -- A perfect solve is kept per disk count (never taken back); one
+        -- that followed a hint does not earn it.
+        if self.board:isPerfect() and self.board:getHintsUsed() == 0 then
             self.plugin:saveSetting("perfect_" .. self.board.num_disks, true)
         end
         self:updateStatus()
@@ -167,13 +174,28 @@ function HanoiScreen:isRoundOver()
     return self.board.won and true or false
 end
 
--- The bar only exists once the round is over, so showing or hiding it
--- reflows the layout instead of swapping the bar in place.
-function HanoiScreen:refreshActionBar()
-    if self.action_bar and self:isRoundOver() ~= self.action_bar.round_over then
-        self:buildLayout()
-        UIManager:setDirty(self, function() return "ui", self.dimen end)
-    end
+-- Hint: the next move of the shortest solution from the position on the
+-- board (HanoiBoard:nextMove), shown on the board -- the disk to take is
+-- outlined in bold, the place it goes dashed -- and not played. A puzzle
+-- solved after a hint is not counted in the records, and earns no star.
+function HanoiScreen:onHint()
+    local b = self.board
+    if b.won then return end
+    local from, to = b:showHint()
+    if not from then return end
+    self:markAssisted()
+    self.plugin:saveState(b:serialize())
+    self.board_widget:refresh()
+    local labels = HanoiBoardWidget.PEG_LABELS
+    self:updateStatus(T(_("Move the marked disk from %1 to %2."), labels[from], labels[to]))
+end
+
+-- Records (game-common's puzzle_stats.lua): towers built without a hint,
+-- by number of disks. There is no clock: counts and the streak of days.
+function HanoiScreen:solveRecord()
+    local b = self.board
+    if not b.won then return nil end
+    return { size = { "%1 disks", b.num_disks }, level = "" }
 end
 
 function HanoiScreen:onNewGame()
@@ -222,7 +244,9 @@ function HanoiScreen:updateStatus(msg)
         status = msg
     elseif self.board.won then
         local b = self.board
-        if b:isPerfect() then
+        if b:getHintsUsed() > 0 then
+            status = T(_("Solved in %1 moves, with hints: not counted."), b.moves)
+        elseif b:isPerfect() then
             status = T(_("Congratulations! %1 moves, the minimum!"), b.moves)
         else
             status = T(_("Congratulations! %1 moves (optimal: %2)"), b.moves, b.optimal)

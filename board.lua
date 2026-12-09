@@ -30,6 +30,8 @@ function HanoiBoard:_reset()
     self.selected_peg = nil
     self.moves        = 0
     self.won          = false
+    self.hint         = nil
+    self.hints_used   = nil
     self.optimal      = bit.lshift(1, nd) - 1
 end
 
@@ -65,7 +67,8 @@ function HanoiBoard:selectPeg(p)
     local top_dst = self:_top(dst)
     if top_src == nil then return "invalid" end
     if top_dst ~= nil and top_src > top_dst then return "invalid" end
-    -- move
+    -- move (a hint shown is about the position before it)
+    self.hint = nil
     table.remove(self.pegs[src])
     self.pegs[dst][#self.pegs[dst] + 1] = top_src
     self.moves = self.moves + 1
@@ -75,6 +78,69 @@ function HanoiBoard:selectPeg(p)
         return "won"
     end
     return "moved"
+end
+
+-- ---------------------------------------------------------------------------
+-- Hint: the next move of the shortest way from any legal position to the
+-- whole tower on peg 3.
+--
+-- Work from the largest disk down, carrying a target peg: a disk already on
+-- its target needs nothing, and the next smaller disk keeps the same
+-- target. A disk that is not must go from its peg to the target, so every
+-- smaller disk has to be on the third peg first: that becomes their target.
+-- The smallest disk that has to move, once all the smaller ones sit on its
+-- spare peg, moves now. This is the unique shortest solution (each disk
+-- that has to move does so exactly once on the way, the rest moving out of
+-- its way), and it takes no search: n steps for n disks.
+-- Returns from, to (pegs 1-3), or nil when the tower is already built.
+-- ---------------------------------------------------------------------------
+
+function HanoiBoard:nextMove()
+    local where = {}
+    for p = 1, 3 do
+        for _, d in ipairs(self.pegs[p]) do where[d] = p end
+    end
+    local target, from, to = 3, nil, nil
+    for d = self.num_disks, 1, -1 do
+        local p = where[d]
+        if p ~= target then
+            from, to = p, target
+            target = 6 - p - target
+        end
+    end
+    return from, to
+end
+
+-- How many moves the shortest solution from here takes (for the specs and
+-- the status): disk d moving costs 2^(d-1), the way nextMove walks them.
+function HanoiBoard:movesLeft()
+    local where = {}
+    for p = 1, 3 do
+        for _, d in ipairs(self.pegs[p]) do where[d] = p end
+    end
+    local target, total = 3, 0
+    for d = self.num_disks, 1, -1 do
+        if where[d] ~= target then
+            total = total + bit.lshift(1, d - 1)
+            target = 6 - where[d] - target
+        end
+    end
+    return total
+end
+
+-- The hint shown (the move from nextMove), until a move is made or a new
+-- game starts. Clears a selection, so the board shows only the hint.
+function HanoiBoard:showHint()
+    local from, to = self:nextMove()
+    if not from then return nil end
+    self.selected_peg = nil
+    self.hint = { from = from, to = to }
+    self.hints_used = (self.hints_used or 0) + 1
+    return from, to
+end
+
+function HanoiBoard:getHintsUsed()
+    return self.hints_used or 0
 end
 
 -- A win in the minimum, 2^n - 1 moves (moves can't be undone).
@@ -95,6 +161,7 @@ function HanoiBoard:serialize()
         selected_peg = self.selected_peg,
         moves        = self.moves,
         won          = self.won,
+        hints_used   = self.hints_used,
     }
 end
 
@@ -108,6 +175,7 @@ function HanoiBoard:load(data)
     self.selected_peg = data.selected_peg
     self.moves        = data.moves or 0
     self.won          = data.won   or false
+    self.hints_used   = tonumber(data.hints_used)
     self.optimal      = bit.lshift(1, self.num_disks) - 1
     return true
 end
